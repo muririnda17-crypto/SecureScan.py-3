@@ -1,0 +1,806 @@
+#!/usr/bin/env python3
+# SecureScan Ultra 3.0
+# Diagnóstico e auditoria local do aparelho
+# Modo: Standard + Root Detection
+
+import os
+import sys
+import time
+import json
+import platform
+import socket
+import subprocess
+from datetime import datetime
+
+
+VERSION = "SecureScan Ultra 3.0"
+
+
+# ==============================
+# CORES TERMINAL
+# ==============================
+
+class Color:
+    GREEN = "\033[92m"
+    YELLOW = "\033[93m"
+    RED = "\033[91m"
+    BLUE = "\033[94m"
+    CYAN = "\033[96m"
+    RESET = "\033[0m"
+
+
+# ==============================
+# UTILIDADES
+# ==============================
+
+def executar(cmd):
+    try:
+        resultado = subprocess.check_output(
+            cmd,
+            shell=True,
+            stderr=subprocess.DEVNULL,
+            text=True
+        )
+        return resultado.strip()
+    except:
+        return ""
+
+
+def progresso(texto):
+    print("\n" + texto)
+
+    for i in range(0, 101, 5):
+        barra = "#" * (i // 5)
+        vazio = "-" * (20 - (i // 5))
+
+        print(
+            f"\r[{barra}{vazio}] {i}%",
+            end=""
+        )
+
+        time.sleep(0.05)
+
+    print()
+
+
+# ==============================
+# BANNER
+# ==============================
+
+def banner():
+
+    print(Color.CYAN)
+
+    print("""
+███████╗███████╗ ██████╗██╗   ██╗██████╗
+██╔════╝██╔════╝██╔════╝██║   ██║██╔══██╗
+███████╗█████╗  ██║     ██║   ██║██████╔╝
+╚════██║██╔══╝  ██║     ██║   ██║██╔═══╝
+███████║███████╗╚██████╗╚███████╔╝██║
+╚══════╝╚══════╝ ╚═════╝ ╚══════╝ ╚═╝
+
+          ULTRA 3.0
+   Scanner de Diagnóstico Android
+
+""")
+
+    print(Color.RESET)
+
+
+
+# ==============================
+# ROOT CHECK
+# ==============================
+
+def verificar_root():
+
+    resultado = executar("which su")
+
+    if resultado:
+
+        return {
+            "root": True,
+            "modo": "ADVANCED"
+        }
+
+    teste = executar("su -c id")
+
+    if "uid=0" in teste:
+
+        return {
+            "root": True,
+            "modo": "ADVANCED"
+        }
+
+
+    return {
+        "root": False,
+        "modo": "STANDARD"
+    }
+
+
+
+# ==============================
+# INFORMAÇÕES DO APARELHO
+# ==============================
+
+def informacoes_aparelho():
+
+    dados = {}
+
+    dados["Sistema"] = platform.system()
+    dados["Versao"] = platform.release()
+    dados["Arquitetura"] = platform.machine()
+
+    dados["Modelo"] = executar(
+        "getprop ro.product.model"
+    )
+
+    dados["Fabricante"] = executar(
+        "getprop ro.product.manufacturer"
+    )
+
+    dados["Android"] = executar(
+        "getprop ro.build.version.release"
+    )
+
+    dados["CPU"] = executar(
+        "getprop ro.product.cpu.abi"
+    )
+
+
+    return dados
+
+
+
+# ==============================
+# MEMORIA E ARMAZENAMENTO
+# ==============================
+
+def armazenamento():
+
+    dados = {}
+
+    dados["Disco"] = executar(
+        "df -h /data"
+    )
+
+
+    dados["Memoria"] = executar(
+        "cat /proc/meminfo | head"
+    )
+
+
+    return dados
+
+
+
+# ==============================
+# BATERIA
+# ==============================
+
+def bateria():
+
+    resultado = executar(
+        "dumpsys battery"
+    )
+
+    return resultado
+
+
+
+# ==============================
+# REDE
+# ==============================
+
+def rede():
+
+    dados = {}
+
+    try:
+        dados["Hostname"] = socket.gethostname()
+
+        dados["IP"] = socket.gethostbyname(
+            socket.gethostname()
+        )
+
+    except:
+
+        dados["IP"] = "Não detectado"
+
+
+    dados["Interfaces"] = executar(
+        "ip addr"
+    )
+
+
+    dados["DNS"] = executar(
+        "getprop | grep dns"
+    )
+
+
+    dados["Gateway"] = executar(
+        "ip route"
+    )
+
+
+    return dados
+
+
+
+# ==============================
+# VPN E PROXY
+# ==============================
+
+def vpn_proxy():
+
+    dados = {}
+
+    dados["VPN"] = executar(
+        "ip addr | grep tun"
+    )
+
+
+    dados["Proxy"] = executar(
+        "settings get global http_proxy"
+    )
+
+
+    if not dados["VPN"]:
+        dados["VPN"] = "Não detectada"
+
+
+    if not dados["Proxy"]:
+        dados["Proxy"] = "Não detectado"
+
+
+    return dados
+
+
+
+# ==============================
+# SENSORES
+# ==============================
+
+def sensores():
+
+    dados = {}
+
+    dados["Temperatura"] = executar(
+        "cat /sys/class/thermal/thermal_zone0/temp"
+    )
+
+    dados["Sensores"] = executar(
+        "dumpsys sensorservice"
+    )
+
+
+    return dados
+
+
+
+# ==============================
+# RELATÓRIO BASE
+# ==============================
+
+def salvar_json(resultado):
+
+    nome = "SecureScan_Report.json"
+
+    with open(nome, "w",
+              encoding="utf-8") as arquivo:
+
+        json.dump(
+            resultado,
+            arquivo,
+            indent=4,
+            ensure_ascii=False
+        )
+
+
+def salvar_txt(resultado):
+
+    nome = "SecureScan_Report.txt"
+
+    with open(nome,"w",
+              encoding="utf-8") as arquivo:
+
+
+        for grupo, dados in resultado.items():
+
+            arquivo.write(
+                "\n\n==== "
+                + grupo
+                + " ====\n"
+            )
+
+
+            arquivo.write(
+                str(dados)
+            )
+
+
+
+# ==============================
+# EXECUÇÃO PRINCIPAL
+# ==============================
+
+def iniciar():
+
+    banner()
+
+    progresso(
+        "Inicializando SecureScan Ultra 3.0"
+    )
+
+
+    resultado = {}
+
+    resultado["Root"] = verificar_root()
+
+
+    progresso(
+        "Coletando informações do aparelho"
+    )
+
+    resultado["Aparelho"] = informacoes_aparelho()
+
+
+    resultado["Memoria"] = armazenamento()
+
+
+    progresso(
+        "Analisando bateria"
+    )
+
+    resultado["Bateria"] = bateria()
+
+
+    progresso(
+        "Analisando rede"
+    )
+
+    resultado["Rede"] = rede()
+
+
+    resultado["VPN_PROXY"] = vpn_proxy()
+
+
+    resultado["Sensores"] = sensores()
+
+
+    salvar_json(resultado)
+
+    salvar_txt(resultado)
+
+
+    print(
+        Color.GREEN +
+        "\nSCAN BASE FINALIZADO!"
+        +
+        Color.RESET
+    )
+
+
+
+if __name__ == "__main__":
+    iniciar()# ==============================
+# MÓDULOS AVANÇADOS
+# SecureScan Ultra 3.0
+# ==============================
+
+import os
+import time
+import json
+import subprocess
+
+
+# ==============================
+# EXECUÇÃO SEGURA
+# ==============================
+
+def comando(cmd):
+
+    try:
+        return subprocess.check_output(
+            cmd,
+            shell=True,
+            stderr=subprocess.DEVNULL,
+            text=True
+        ).strip()
+
+    except:
+
+        return ""
+
+
+
+# ==============================
+# SCANNER DE APK
+# ==============================
+
+def procurar_apk():
+
+    resultado = []
+
+    caminhos = [
+
+        "/sdcard",
+        "/storage/emulated/0",
+        "/data/app"
+
+    ]
+
+
+    for local in caminhos:
+
+        if os.path.exists(local):
+
+            for raiz, pastas, arquivos in os.walk(
+                local
+            ):
+
+                for arquivo in arquivos:
+
+                    if arquivo.lower().endswith(
+                        ".apk"
+                    ):
+
+                        resultado.append(
+                            os.path.join(
+                                raiz,
+                                arquivo
+                            )
+                        )
+
+
+    return resultado
+
+
+
+# ==============================
+# ARQUIVOS OCULTOS
+# ==============================
+
+def arquivos_ocultos():
+
+    encontrados = []
+
+
+    locais = [
+
+        "/sdcard",
+        "/storage/emulated/0"
+
+    ]
+
+
+    for local in locais:
+
+        if os.path.exists(local):
+
+            for raiz, pastas, arquivos in os.walk(local):
+
+                for item in arquivos:
+
+                    if item.startswith("."):
+
+                        encontrados.append(
+                            os.path.join(
+                                raiz,
+                                item
+                            )
+                        )
+
+
+    return encontrados
+
+
+
+# ==============================
+# EXECUTÁVEIS
+# ==============================
+
+def procurar_executaveis():
+
+    lista = []
+
+
+    locais = [
+
+        "/sdcard",
+        "/storage/emulated/0"
+
+    ]
+
+
+    for local in locais:
+
+        if os.path.exists(local):
+
+            for raiz, pastas, arquivos in os.walk(local):
+
+                for arquivo in arquivos:
+
+                    caminho = os.path.join(
+                        raiz,
+                        arquivo
+                    )
+
+
+                    try:
+
+                        if os.access(
+                            caminho,
+                            os.X_OK
+                        ):
+
+                            lista.append(
+                                caminho
+                            )
+
+                    except:
+
+                        pass
+
+
+    return lista
+
+
+
+# ==============================
+# PROCESSOS VISÍVEIS
+# ==============================
+
+def processos():
+
+    lista = comando(
+        "ps"
+    )
+
+    return lista
+
+
+
+# ==============================
+# ESPAÇO LIVRE
+# ==============================
+
+def espaco():
+
+    return comando(
+        "df -h"
+    )
+
+
+
+# ==============================
+# PERMISSÕES ACESSÍVEIS
+# ==============================
+
+def permissoes():
+
+    resultado = comando(
+        "pm list packages"
+    )
+
+    return resultado
+
+
+
+# ==============================
+# MOTOR DE RISCO
+# ==============================
+
+def analisar_risco(dados):
+
+    pontos = 0
+    alertas = []
+
+
+    if len(dados["APKs"]) > 30:
+
+        pontos += 10
+
+        alertas.append(
+            "Muitos APKs encontrados"
+        )
+
+
+    if len(dados["Ocultos"]) > 100:
+
+        pontos += 15
+
+        alertas.append(
+            "Muitos arquivos ocultos"
+        )
+
+
+    if len(dados["Executaveis"]) > 0:
+
+        pontos += 20
+
+        alertas.append(
+            "Executáveis encontrados"
+        )
+
+
+    if pontos >= 40:
+
+        nivel = "🔴 SUSPEITO"
+
+
+    elif pontos >= 15:
+
+        nivel = "🟡 ATENÇÃO"
+
+
+    else:
+
+        nivel = "🟢 NORMAL"
+
+
+
+    return {
+
+        "Pontuacao": pontos,
+
+        "Classificacao": nivel,
+
+        "Alertas": alertas
+
+    }
+
+
+
+# ==============================
+# SCAN AVANÇADO
+# ==============================
+
+def scan_avancado():
+
+
+    print(
+        "\nIniciando análise avançada..."
+    )
+
+
+    dados = {}
+
+
+    print(
+        "Procurando APKs..."
+    )
+
+    dados["APKs"] = procurar_apk()
+
+
+
+    print(
+        "Procurando arquivos ocultos..."
+    )
+
+    dados["Ocultos"] = arquivos_ocultos()
+
+
+
+    print(
+        "Procurando executáveis..."
+    )
+
+    dados["Executaveis"] = procurar_executaveis()
+
+
+
+    print(
+        "Analisando processos..."
+    )
+
+    dados["Processos"] = processos()
+
+
+
+    print(
+        "Verificando armazenamento..."
+    )
+
+    dados["Espaco"] = espaco()
+
+
+
+    print(
+        "Coletando pacotes..."
+    )
+
+    dados["Pacotes"] = permissoes()
+
+
+
+    dados["Analise_Risco"] = analisar_risco(
+        dados
+    )
+
+
+    return dados
+
+
+
+# ==============================
+# RELATÓRIO FINAL
+# ==============================
+
+def gerar_relatorio_final(dados):
+
+    arquivo = (
+        "SecureScan_Ultra_Final.json"
+    )
+
+
+    with open(
+        arquivo,
+        "w",
+        encoding="utf-8"
+    ) as f:
+
+        json.dump(
+            dados,
+            f,
+            indent=4,
+            ensure_ascii=False
+        )
+
+
+    print(
+        "\nRelatório criado:"
+    )
+
+    print(
+        arquivo
+    )
+
+
+
+# ==============================
+# EXECUÇÃO DO MÓDULO
+# ==============================
+
+def executar_modulo_avancado():
+
+    inicio = time.time()
+
+
+    resultado = scan_avancado()
+
+
+    resultado["Tempo_Scan"] = (
+        str(
+            round(
+                time.time()-inicio,
+                2
+            )
+        )
+        +
+        " segundos"
+    )
+
+
+    gerar_relatorio_final(
+        resultado
+    )
+
+
+    print(
+        """
+========================
+
+SECURESCAN ULTRA 3.0
+
+SCAN COMPLETO FINALIZADO
+
+========================
+"""
+    )
+
+
+# Para executar:
+# executar_modulo_avancado()
